@@ -36,6 +36,10 @@ class FreeplayState extends MusicBeatState
 	private var iconArray:Array<HealthIcon> = [];
 
 	var bg:FlxSprite;
+	// Custom artistic Freeplay layers
+	var customDarkBG:FlxSprite;
+	var customFlatline:FlxSprite;
+	var customVPanel:FlxSprite;
 	var intendedColor:Int;
 	var colorTween:FlxTween;
 
@@ -92,6 +96,28 @@ class FreeplayState extends MusicBeatState
 		bg.antialiasing = ClientPrefs.data.antialiasing;
 		add(bg);
 		bg.screenCenter();
+		// Keep the original color target for compatibility, but draw the custom art.
+		bg.alpha = 0;
+
+		customDarkBG = new FlxSprite().loadGraphic(Paths.image('freeplay/noSongOverlay'));
+		customDarkBG.setGraphicSize(FlxG.width, FlxG.height);
+		customDarkBG.updateHitbox();
+		customDarkBG.scrollFactor.set();
+		add(customDarkBG);
+
+		customFlatline = new FlxSprite().loadGraphic(Paths.image('freeplay/flatline'));
+		customFlatline.setGraphicSize(0, FlxG.height);
+		customFlatline.updateHitbox();
+		customFlatline.screenCenter();
+		customFlatline.scrollFactor.set();
+		add(customFlatline);
+
+		customVPanel = new FlxSprite().loadGraphic(Paths.image('freeplay/background'));
+		customVPanel.setGraphicSize(0, FlxG.height);
+		customVPanel.updateHitbox();
+		customVPanel.screenCenter();
+		customVPanel.scrollFactor.set();
+		add(customVPanel);
 
 		grpSongs = new FlxTypedGroup<Alphabet>();
 		add(grpSongs);
@@ -149,8 +175,15 @@ class FreeplayState extends MusicBeatState
 		missingText.visible = false;
 		add(missingText);
 
-		if(curSelected >= songs.length) curSelected = 0;
-		bg.color = songs[curSelected].color;
+		if (songs.length > 0)
+		{
+			if(curSelected >= songs.length) curSelected = 0;
+			bg.color = songs[curSelected].color;
+		}
+		else
+		{
+			bg.color = FlxColor.BLACK;
+		}
 		intendedColor = bg.color;
 		lerpSelected = curSelected;
 
@@ -204,6 +237,9 @@ class FreeplayState extends MusicBeatState
 	var instPlaying:Int = -1;
 	public static var vocals:FlxSound = null;
 	var holdTime:Float = 0;
+	var touchStartX:Float = 0;
+	var touchStartY:Float = 0;
+	var touchTracking:Bool = false;
 	override function update(elapsed:Float)
 	{
 		if (FlxG.sound.music.volume < 0.7)
@@ -230,6 +266,30 @@ class FreeplayState extends MusicBeatState
 		var shiftMult:Int = 1;
 		if((FlxG.keys.pressed.SHIFT || touchPad.buttonZ.pressed) && !player.playingMusic) shiftMult = 3;
 
+		// Horizontal touch swipe to change the selected song.
+		// On Android, FlxG.mouse receives the primary touch as mouse input.
+		if (!player.playingMusic && songs.length > 1)
+		{
+			if (FlxG.mouse.justPressed)
+			{
+				touchStartX = FlxG.mouse.x;
+				touchStartY = FlxG.mouse.y;
+				touchTracking = true;
+			}
+			if (touchTracking && FlxG.mouse.justReleased)
+			{
+				var swipeX:Float = FlxG.mouse.x - touchStartX;
+				var swipeY:Float = FlxG.mouse.y - touchStartY;
+				if (Math.abs(swipeX) > 55 && Math.abs(swipeX) > Math.abs(swipeY))
+					changeSelection(swipeX < 0 ? 1 : -1);
+				touchTracking = false;
+			}
+		}
+		else
+		{
+			touchTracking = false;
+		}
+
 		if (!player.playingMusic)
 		{
 			scoreText.text = 'PERSONAL BEST: ' + lerpScore + ' (' + ratingSplit.join('.') + '%)';
@@ -249,25 +309,25 @@ class FreeplayState extends MusicBeatState
 					changeSelection();
 					holdTime = 0;	
 				}
-				if (controls.UI_UP_P)
+				if (controls.UI_LEFT_P)
 				{
 					changeSelection(-shiftMult);
 					holdTime = 0;
 				}
-				if (controls.UI_DOWN_P)
+				if (controls.UI_RIGHT_P)
 				{
 					changeSelection(shiftMult);
 					holdTime = 0;
 				}
 
-				if(controls.UI_DOWN || controls.UI_UP)
+				if(controls.UI_LEFT || controls.UI_RIGHT)
 				{
 					var checkLastHold:Int = Math.floor((holdTime - 0.5) * 10);
 					holdTime += elapsed;
 					var checkNewHold:Int = Math.floor((holdTime - 0.5) * 10);
 
 					if(holdTime > 0.5 && checkNewHold - checkLastHold > 0)
-						changeSelection((checkNewHold - checkLastHold) * (controls.UI_UP ? -shiftMult : shiftMult));
+						changeSelection((checkNewHold - checkLastHold) * (controls.UI_LEFT ? -shiftMult : shiftMult));
 				}
 
 				if(FlxG.mouse.wheel != 0)
@@ -277,12 +337,12 @@ class FreeplayState extends MusicBeatState
 				}
 			}
 
-			if (controls.UI_LEFT_P)
+			if (controls.UI_UP_P)
 			{
 				changeDiff(-1);
 				_updateSongLastDifficulty();
 			}
-			else if (controls.UI_RIGHT_P)
+			else if (controls.UI_DOWN_P)
 			{
 				changeDiff(1);
 				_updateSongLastDifficulty();
@@ -321,7 +381,7 @@ class FreeplayState extends MusicBeatState
 			openSubState(new GameplayChangersSubstate());
 			removeTouchPad();
 		}
-		else if(FlxG.keys.justPressed.SPACE || touchPad.buttonX.justPressed)
+		else if((FlxG.keys.justPressed.SPACE || touchPad.buttonX.justPressed) && songs.length > 0)
 		{
 			if(instPlaying != curSelected && !player.playingMusic)
 			{
@@ -362,7 +422,7 @@ class FreeplayState extends MusicBeatState
 				player.pauseOrResume(player.paused);
 			}
 		}
-		else if (controls.ACCEPT && !player.playingMusic)
+		else if (controls.ACCEPT && !player.playingMusic && songs.length > 0)
 		{
 			persistentUpdate = false;
 			var songLowercase:String = Paths.formatToSongPath(songs[curSelected].songName);
@@ -414,7 +474,7 @@ class FreeplayState extends MusicBeatState
 			DiscordClient.loadModRPC();
 			#end
 		}
-		else if((controls.RESET || touchPad.buttonY.justPressed) && !player.playingMusic)
+		else if((controls.RESET || touchPad.buttonY.justPressed) && !player.playingMusic && songs.length > 0)
 		{
 			persistentUpdate = false;
 			openSubState(new ResetScoreSubState(songs[curSelected].songName, curDifficulty, songs[curSelected].songCharacter));
@@ -436,7 +496,7 @@ class FreeplayState extends MusicBeatState
 
 	function changeDiff(change:Int = 0)
 	{
-		if (player.playingMusic)
+		if (songs.length == 0 || player.playingMusic)
 			return;
 
 		curDifficulty += change;
@@ -464,7 +524,7 @@ class FreeplayState extends MusicBeatState
 
 	function changeSelection(change:Int = 0, playSound:Bool = true)
 	{
-		if (player.playingMusic)
+		if (songs.length == 0 || player.playingMusic)
 			return;
 
 		_updateSongLastDifficulty();
@@ -542,10 +602,16 @@ class FreeplayState extends MusicBeatState
 		diffText.x -= diffText.width / 2;
 	}
 
-	var _drawDistance:Int = 4;
+	var _drawDistance:Int = 2;
 	var _lastVisibles:Array<Int> = [];
 	public function updateTexts(elapsed:Float = 0.0)
 	{
+		if (songs.length == 0)
+		{
+			_lastVisibles = [];
+			return;
+		}
+
 		lerpSelected = FlxMath.lerp(curSelected, lerpSelected, Math.exp(-elapsed * 9.6));
 		for (i in _lastVisibles)
 		{
@@ -554,17 +620,22 @@ class FreeplayState extends MusicBeatState
 		}
 		_lastVisibles = [];
 
-		var min:Int = Math.round(Math.max(0, Math.min(songs.length, lerpSelected - _drawDistance)));
-		var max:Int = Math.round(Math.max(0, Math.min(songs.length, lerpSelected + _drawDistance)));
+		var min:Int = Std.int(Math.max(0, Math.floor(lerpSelected - _drawDistance)));
+		var max:Int = Std.int(Math.min(songs.length, Math.ceil(lerpSelected + _drawDistance + 1)));
+		var spacing:Float = FlxG.width * 0.58;
+		var centerY:Float = FlxG.height * 0.43;
+
 		for (i in min...max)
 		{
 			var item:Alphabet = grpSongs.members[i];
 			item.visible = item.active = true;
-			item.x = ((item.targetY - lerpSelected) * item.distancePerItem.x) + item.startPosition.x;
-			item.y = ((item.targetY - lerpSelected) * 1.3 * item.distancePerItem.y) + item.startPosition.y;
+			item.x = (FlxG.width - item.width) * 0.5 + ((item.targetY - lerpSelected) * spacing);
+			item.y = centerY;
+			item.alpha = (i == curSelected) ? 1 : 0.55;
 
 			var icon:HealthIcon = iconArray[i];
 			icon.visible = icon.active = true;
+			icon.alpha = item.alpha;
 			_lastVisibles.push(i);
 		}
 	}
